@@ -818,6 +818,48 @@
       }
     }
 
+    async function populateDeviceSelectors() {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const currentAudio = els.audioInputSelect.value;
+        const currentVideo = els.videoInputSelect.value;
+
+        els.audioInputSelect.innerHTML = "";
+        els.videoInputSelect.innerHTML = "";
+
+        const audioInputs = devices.filter((d) => d.kind === "audioinput");
+        const videoInputs = devices.filter((d) => d.kind === "videoinput");
+
+        if (audioInputs.length === 0) {
+          els.audioInputSelect.innerHTML = `<option value="" class="bg-surface-900">No Microphone Found</option>`;
+        } else {
+          audioInputs.forEach((d, idx) => {
+            const opt = document.createElement("option");
+            opt.value = d.deviceId;
+            opt.className = "bg-surface-900";
+            opt.textContent = d.label || `Microphone ${idx + 1}`;
+            els.audioInputSelect.appendChild(opt);
+          });
+          if (currentAudio) els.audioInputSelect.value = currentAudio;
+        }
+
+        if (videoInputs.length === 0) {
+          els.videoInputSelect.innerHTML = `<option value="" class="bg-surface-900">No Camera Found</option>`;
+        } else {
+          videoInputs.forEach((d, idx) => {
+            const opt = document.createElement("option");
+            opt.value = d.deviceId;
+            opt.className = "bg-surface-900";
+            opt.textContent = d.label || `Camera ${idx + 1}`;
+            els.videoInputSelect.appendChild(opt);
+          });
+          if (currentVideo) els.videoInputSelect.value = currentVideo;
+        }
+      } catch (e) {
+        // Ignore device enumeration errors if permissions blocked
+      }
+    }
+
     function applyMediaTrackStates() {
       if (state.localStream) {
         state.localStream.getAudioTracks().forEach((track) => {
@@ -959,7 +1001,7 @@
         state.isScreenSharing = true;
 
         // Replace video track across all active RTCPeerConnections
-        await replaceOutgoingVideoTrack(screenTrack);
+        await replaceOutgoingTrack("video", screenTrack);
 
         // Listen for browser's native "Stop sharing" floating bar
         screenTrack.onended = () => {
@@ -1206,31 +1248,26 @@
       const myCandidatesRef = ref(db, `rooms/${state.roomId}/signals/${pairKey}/candidates/${state.peerId}`);
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-    // Screen Share call site update
-    async function toggleScreenShare() {
-      if (state.isScreenSharing) {
-        await stopScreenShare();
-        return;
-      }
+          push(myCandidatesRef, event.candidate.toJSON()).catch(() => {});
+        }
+      };
 
-      try {
-        const displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { cursor: "always" },
-          audio: false
-        });
+      // Monitor WebRTC connection health
+      pc.onconnectionstatechange = () => {
+        updateRemoteConnectionBadge(remotePeerId, pc.connectionState);
+        updateMeshStatusSummary();
+        if (pc.connectionState === "failed") {
+          pc.restartIce();
+        }
+      };
 
-        const screenTrack = displayStream.getVideoTracks()[0];
-        if (!screenTrack) return;
-
-        state.screenStream = displayStream;
-        state.isScreenSharing = true;
-
-        // Replace video track across all active RTCPeerConnections
-        await replaceOutgoingTrack("video", screenTrack);
-
-        // Listen for browser's native "Stop sharing" floating bar
-        screenTrack.onended = () => {
-          stopScreenShare();
+      // Setup P2P DataChannel (Caller creates, Callee receives)
+      if (isCaller) {
+        const dc = pc.createDataChannel("chat", { ordered: true });
+        setupDataChannel(remotePeerId, dc);
+      } else {
+        pc.ondatachannel = (event) => {
+          setupDataChannel(remotePeerId, event.channel);
         };
       }
 

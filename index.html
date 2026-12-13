@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>P2P Meet</title>
+  <title>JaxCaller Meet</title>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
   <style>
     :root {
       --bg: #1e1f22;
@@ -20,7 +22,6 @@
     * { box-sizing: border-box; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
 
-    /* Top Bar */
     header {
       height: 52px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -29,12 +30,9 @@
     .pill { background: #1e1f22; border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px; font-size: 12px; color: var(--muted); }
     .pill.live { color: #4ade80; border-color: #23a55a55; }
 
-    /* Pre-join Lobby */
-    #lobby {
-      flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px;
-    }
+    #lobby { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; }
     .card {
-      width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--border);
+      width: 100%; max-width: 430px; background: var(--panel); border: 1px solid var(--border);
       border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 14px;
       box-shadow: 0 16px 40px rgba(0,0,0,0.45);
     }
@@ -45,8 +43,12 @@
       padding: 10px 12px; border-radius: 8px; font-size: 14px; outline: none;
     }
     input:focus, select:focus { border-color: var(--accent); }
-    .meter-wrap { height: 8px; background: #1e1f22; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .meter-wrap { height: 10px; background: #1e1f22; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
     .meter-bar { height: 100%; width: 0%; background: var(--green); transition: width 60ms linear; }
+    .hint { font-size: 12px; color: #949ba4; line-height: 1.4; }
+    .hint.err { color: #fca5a5; background: #3f1d20; padding: 8px 10px; border-radius: 8px; border: 1px solid #da373c66; }
+    .hint.ok { color: #86efac; }
+
     .btn {
       border: none; border-radius: 8px; padding: 10px 14px; font-size: 14px; font-weight: 600;
       cursor: pointer; color: #fff; background: var(--accent); display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -54,10 +56,8 @@
     .btn:hover { background: var(--accent-hover); }
     .btn.sec { background: #383a40; }
     .btn.sec:hover { background: #43464d; }
-    .btn.red { background: var(--red); }
     .btn.on { background: var(--green); }
 
-    /* Main Call View */
     #callView { flex: 1; display: none; min-height: 0; }
     #stage {
       flex: 1; padding: 16px; display: grid;
@@ -80,14 +80,13 @@
     .tile:not(.no-video) .avatar { display: none; }
     .nametag {
       position: absolute; bottom: 10px; left: 10px; background: rgba(0,0,0,0.68);
-      padding: 4px 10px; border-radius: 8px; font-size: 13px; display: flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 8px; font-size: 13px;
     }
     .syncbadge {
       position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.68);
       padding: 3px 8px; border-radius: 8px; font-size: 11px; color: #4ade80;
     }
 
-    /* Chat Drawer */
     #chatPanel {
       width: 340px; max-width: 100%; background: var(--panel); border-left: 1px solid var(--border);
       display: flex; flex-direction: column;
@@ -99,7 +98,6 @@
     #chatForm { padding: 10px; border-top: 1px solid var(--border); display: flex; gap: 6px; }
     #chatInput { flex: 1; min-width: 0; }
 
-    /* Bottom Dock (Google Meet / Discord style) */
     #dock {
       height: 68px; background: #18191c; border-top: 1px solid var(--border);
       display: none; align-items: center; justify-content: center; gap: 10px; padding: 0 14px;
@@ -123,12 +121,11 @@
 <body>
 
   <header>
-    <div class="brand">🎙️ P2P Meet</div>
+    <div class="brand">🎙️ JaxCaller Meet</div>
     <div id="connStatus" class="pill">Ready</div>
     <button id="copyLinkBtn" class="btn sec" style="padding:5px 10px; font-size:12px; display:none;">Copy Room Link</button>
   </header>
 
-  <!-- Pre-Join Lobby -->
   <section id="lobby">
     <div class="card">
       <h2>Join Voice & Video Room</h2>
@@ -144,7 +141,7 @@
         <label>Microphone</label>
         <select id="micSelect"><option value="">Default Microphone</option></select>
         <div class="meter-wrap"><div id="lobbyMeter" class="meter-bar"></div></div>
-        <div id="micHint" style="font-size:11px; color:#949ba4;">Click "Test Mic" if input meter is flat.</div>
+        <div id="micHint" class="hint">Click "Test Mic" to check your microphone before joining.</div>
       </div>
       <div style="display:flex; gap:8px;">
         <button id="testMicBtn" type="button" class="btn sec" style="flex:1;">Test Mic</button>
@@ -153,7 +150,6 @@
     </div>
   </section>
 
-  <!-- Active Call Stage -->
   <main id="callView">
     <div id="stage"></div>
     <aside id="chatPanel">
@@ -168,7 +164,6 @@
     </aside>
   </main>
 
-  <!-- Bottom Controls -->
   <footer id="dock">
     <button id="micBtn" class="dock-btn">🎤 Mic On</button>
     <button id="camBtn" class="dock-btn off">📷 Cam Off</button>
@@ -177,10 +172,7 @@
     <button id="leaveBtn" class="dock-btn hangup">Leave</button>
   </footer>
 
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-    import { getDatabase, ref, set, push, remove, onChildAdded, onChildRemoved, onDisconnect, off } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
-
+  <script>
     const firebaseConfig = {
       apiKey: "AIzaSyDZT_d5peCD3aiHWlLjK8W7Ct2f5Z3_r2I",
       authDomain: "rock-league-swipe.firebaseapp.com",
@@ -192,16 +184,18 @@
       measurementId: "G-DJHLY3FH8G"
     };
 
-    const db = getDatabase(initializeApp(firebaseConfig));
+    const $ = (id) => document.getElementById(id);
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
     const iceConfig = {
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "stun:stun2.l.google.com:19302" }
+        { urls: "stun:stun1.l.google.com:19302" }
       ]
     };
 
-    const $ = (id) => document.getElementById(id);
     const myId = "u_" + Math.random().toString(36).slice(2, 9);
     let roomId = "";
     let myName = "";
@@ -214,52 +208,81 @@
     let syncInterval = null;
     let meterInterval = null;
 
-    const peers = new Map(); // remoteId -> { pc, dc, iceQ, remoteSet, name, audioSender, videoSender }
+    const peers = new Map();
     const rxFiles = new Map();
 
-    // Load URL ?room= and saved name
     const urlParams = new URLSearchParams(location.search);
     if (urlParams.get("room")) $("roomInput").value = urlParams.get("room");
     $("nameInput").value = localStorage.getItem("p2p_meet_name") || "User-" + myId.slice(2, 5);
 
     async function listMics() {
-      if (!navigator.mediaDevices?.enumerateDevices) return;
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const mics = devices.filter((d) => d.kind === "audioinput");
-      const current = $("micSelect").value;
-      $("micSelect").innerHTML = mics.length
-        ? mics.map((m, i) => `<option value="${m.deviceId}">${m.label || "Microphone " + (i + 1)}</option>`).join("")
-        : `<option value="">Default Microphone</option>`;
-      if (current) $("micSelect").value = current;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const mics = devices.filter((d) => d.kind === "audioinput");
+        const current = $("micSelect").value;
+        $("micSelect").innerHTML = mics.length
+          ? mics.map((m, i) => `<option value="${m.deviceId}">${m.label || "Microphone " + (i + 1)}</option>`).join("")
+          : `<option value="">No Microphone Detected</option>`;
+        if (current) $("micSelect").value = current;
+      } catch (e) {}
     }
 
-    // Request audio cleanly by itself so a missing/busy webcam never blocks the mic
     async function acquireMic(deviceId = "") {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        $("micHint").textContent = "Browser blocked mic (use HTTPS or localhost).";
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        $("micHint").className = "hint err";
+        $("micHint").textContent = "Browser blocked mediaDevices API.";
         return null;
       }
       try {
         if (audioTrack) { audioTrack.stop(); audioTrack = null; }
-        const constraints = deviceId ? { audio: { deviceId: { ideal: deviceId } }, video: false } : { audio: true, video: false };
-        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        // Disable aggressive audio filters first in case Chromebook driver rejects them
+        const audioConstraint = deviceId
+          ? { deviceId: { ideal: deviceId } }
+          : true;
+
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint, video: false });
         audioTrack = stream.getAudioTracks()[0] || null;
         if (audioTrack) {
           audioTrack.enabled = true;
           micEnabled = true;
-          $("micHint").textContent = "Mic active: " + (audioTrack.label || "Connected");
           await listMics();
+
+          if (audioTrack.muted) {
+            $("micHint").className = "hint err";
+            $("micHint").textContent = "Mic connected (" + (audioTrack.label || "Internal Mic") + "), but it is MUTED in your Chromebook Quick Settings (bottom-right clock menu)!";
+          } else {
+            $("micHint").className = "hint ok";
+            $("micHint").textContent = "Mic working: " + (audioTrack.label || "Connected");
+          }
+
+          audioTrack.onmute = () => {
+            $("micHint").className = "hint err";
+            $("micHint").textContent = "Hardware/System mic muted in Chromebook Quick Settings.";
+          };
+          audioTrack.onunmute = () => {
+            $("micHint").className = "hint ok";
+            $("micHint").textContent = "Mic working: " + (audioTrack.label || "Connected");
+          };
+
           startMicMeter(stream);
         }
         return audioTrack;
       } catch (err) {
-        $("micHint").textContent = "Mic error: " + (err.name || "Permission denied");
+        $("micHint").className = "hint err";
+        if (err.name === "NotAllowedError") {
+          $("micHint").textContent = "Permission blocked (NotAllowedError). Click the lock/tune icon to the left of jaxcaller-sigma.vercel.app in the address bar and set Microphone to Allow (or check school Chromebook policy).";
+        } else if (err.name === "NotFoundError") {
+          $("micHint").textContent = "No microphone found (NotFoundError). Plug in a headset or check Chromebook audio settings.";
+        } else {
+          $("micHint").textContent = "Mic error: " + err.name + " — " + err.message;
+        }
         return null;
       }
     }
 
     async function acquireCam() {
-      if (!navigator.mediaDevices?.getUserMedia) return null;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
       try {
         if (videoTrack) { videoTrack.stop(); videoTrack = null; }
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
@@ -269,7 +292,7 @@
           camEnabled = true;
         }
         return videoTrack;
-      } catch {
+      } catch (e) {
         return null;
       }
     }
@@ -286,16 +309,18 @@
 
         clearInterval(meterInterval);
         meterInterval = setInterval(() => {
-          analyser.getByteFrequencyData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i++) sum += data[i];
-          const avg = sum / data.length;
-          const pct = Math.min(100, Math.round(avg * 2.2));
+          analyser.getByteTimeDomainData(data);
+          let peak = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = Math.abs(data[i] - 128);
+            if (v > peak) peak = v;
+          }
+          const pct = Math.min(100, Math.round((peak / 64) * 100));
           if ($("lobbyMeter")) $("lobbyMeter").style.width = pct + "%";
           const myTile = $("tile-" + myId);
-          if (myTile) myTile.classList.toggle("speaking", micEnabled && avg > 14);
-        }, 70);
-      } catch {}
+          if (myTile) myTile.classList.toggle("speaking", micEnabled && peak > 6);
+        }, 60);
+      } catch (e) {}
     }
 
     function monitorRemoteSpeaking(id, stream) {
@@ -311,12 +336,15 @@
         const timer = setInterval(() => {
           const tile = $("tile-" + id);
           if (!tile) { clearInterval(timer); return; }
-          analyser.getByteFrequencyData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i++) sum += data[i];
-          tile.classList.toggle("speaking", (sum / data.length) > 14);
-        }, 80);
-      } catch {}
+          analyser.getByteTimeDomainData(data);
+          let peak = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = Math.abs(data[i] - 128);
+            if (v > peak) peak = v;
+          }
+          tile.classList.toggle("speaking", peak > 6);
+        }, 70);
+      } catch (e) {}
     }
 
     function addChat(who, html) {
@@ -365,7 +393,6 @@
       renderTile(myId, `${myName} (You) ${micEnabled ? "🎤" : "🔇"}`, new MediaStream(tracks), true);
     }
 
-    // Check delay and sync back to live edge
     function syncPeer(id) {
       const tile = $("tile-" + id);
       if (!tile) return;
@@ -407,28 +434,28 @@
       updateDockButtons();
       updateLocalTile();
 
-      const meRef = ref(db, `rooms/${roomId}/users/${myId}`);
-      const inboxRef = ref(db, `rooms/${roomId}/signals/${myId}`);
-      await remove(inboxRef);
-      await set(meRef, { name: myName, joined: Date.now() });
-      onDisconnect(meRef).remove();
-      onDisconnect(inboxRef).remove();
+      const meRef = db.ref(`rooms/${roomId}/users/${myId}`);
+      const inboxRef = db.ref(`rooms/${roomId}/signals/${myId}`);
+      await inboxRef.remove();
+      await meRef.set({ name: myName, joined: Date.now() });
+      meRef.onDisconnect().remove();
+      inboxRef.onDisconnect().remove();
 
-      const usersRef = ref(db, `rooms/${roomId}/users`);
-      onChildAdded(usersRef, (snap) => {
+      const usersRef = db.ref(`rooms/${roomId}/users`);
+      usersRef.on("child_added", (snap) => {
         const remoteId = snap.key;
         if (!remoteId || remoteId === myId) return;
         const data = snap.val() || {};
         createPeer(remoteId, data.name || "Peer", myId < remoteId);
       });
 
-      onChildRemoved(usersRef, (snap) => {
+      usersRef.on("child_removed", (snap) => {
         removePeer(snap.key);
       });
 
-      onChildAdded(inboxRef, async (snap) => {
+      inboxRef.on("child_added", async (snap) => {
         const msg = snap.val();
-        remove(snap.ref);
+        snap.ref.remove();
         if (!msg || !msg.from) return;
 
         const peer = createPeer(msg.from, msg.name || "Peer", false);
@@ -458,7 +485,7 @@
     }
 
     function sendSignal(toId, payload) {
-      push(ref(db, `rooms/${roomId}/signals/${toId}`), {
+      db.ref(`rooms/${roomId}/signals/${toId}`).push({
         from: myId,
         name: myName,
         ...payload
@@ -475,20 +502,13 @@
           } else if (pkt.t === "cam-state") {
             const tile = $("tile-" + remoteId);
             if (tile) tile.classList.toggle("no-video", !pkt.on);
-          } else if (pkt.t === "f-start") nel(remoteId, remoteName, dc) {
-      dc.binaryType = "arraybuffer";
-      dc.onmessage = (e) => {
-        if (typeof e.data === "string") {
-          const pkt = JSON.parse(e.data);
-          if (pkt.t === "chat") {
-            logMsg(remoteName, pkt.text.replace(/</g, "&lt;"));
           } else if (pkt.t === "f-start") {
             rxFiles.set(pkt.id, { name: pkt.name, type: pkt.type, size: pkt.size, parts: [] });
           } else if (pkt.t === "f-end") {
             const f = rxFiles.get(pkt.id);
             if (f) {
               const url = URL.createObjectURL(new Blob(f.parts, { type: f.type }));
-              logMsg(remoteName, `File: <a href="${url}" download="${f.name}" style="color:#38bdf8">${f.name}</a> (${Math.round(f.size / 1024)} KB)`);
+              addChat(remoteName, `📎 <a href="${url}" download="${f.name}" style="color:#60a5fa">${f.name}</a> (${Math.round(f.size / 1024)} KB)`);
               rxFiles.delete(pkt.id);
             }
           }
@@ -498,109 +518,221 @@
           if (f) f.parts.push(e.data.slice(36));
         }
       };
+      dc.onopen = () => {
+        dc.send(JSON.stringify({ t: "cam-state", on: Boolean(camEnabled || screenTrack) }));
+      };
     }
 
-    function ensurePeer(remoteId, remoteName, isCaller) {
+    function createPeer(remoteId, remoteName, isCaller) {
       if (peers.has(remoteId)) return peers.get(remoteId);
 
-      const pc = new RTCPeerConnection({ iceServers });
+      const pc = new RTCPeerConnection(iceConfig);
       const remoteStream = new MediaStream();
-      const peer = { pc, dc: null, iceQ: [], hasRemote: false, name: remoteName };
+
+      const audioTransceiver = pc.addTransceiver(audioTrack || "audio", { direction: "sendrecv" });
+      const activeVid = screenTrack || (camEnabled && videoTrack ? videoTrack : null);
+      const videoTransceiver = pc.addTransceiver(activeVid || "video", { direction: "sendrecv" });
+
+      const peer = {
+        pc,
+        dc: null,
+        iceQ: [],
+        remoteSet: false,
+        name: remoteName,
+        audioSender: audioTransceiver.sender,
+        videoSender: videoTransceiver.sender
+      };
       peers.set(remoteId, peer);
+      renderTile(remoteId, remoteName, remoteStream, false);
 
-      setTile(remoteId, remoteName, remoteStream, false);
-
-      const audioTracks = localStream ? localStream.getAudioTracks() : [];
-      const videoTracks = localStream ? localStream.getVideoTracks() : [];
-
-      if (audioTracks.length) pc.addTrack(audioTracks[0], localStream);
-      else pc.addTransceiver("audio", { direction: "recvonly" });
-
-      if (videoTracks.length) pc.addTrack(videoTracks[0], localStream);
-      else pc.addTransceiver("video", { direction: "recvonly" });
-
+      let audioHooked = false;
       pc.ontrack = (e) => {
         if (e.receiver && "playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0;
         remoteStream.addTrack(e.track);
-        setTile(remoteId, remoteName, remoteStream, false);
+        renderTile(remoteId, remoteName, remoteStream, false);
+
+        if (e.track.kind === "audio" && !audioHooked) {
+          audioHooked = true;
+          const audioEl = new Audio();
+          audioEl.autoplay = true;
+          audioEl.srcObject = remoteStream;
+          audioEl.play().catch(() => {});
+          monitorRemoteSpeaking(remoteId, remoteStream);
+        }
+        if (e.track.kind === "video") {
+          const tile = $("tile-" + remoteId);
+          if (tile) tile.classList.remove("no-video");
+        }
       };
 
       pc.onicecandidate = (e) => {
-        if (e.candidate) sendSig(remoteId, { type: "ice", candidate: e.candidate.toJSON() });
+        if (e.candidate) sendSignal(remoteId, { type: "ice", candidate: e.candidate.toJSON() });
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed" || pc.connectionState === "closed") dropPeer(remoteId);
+        if (pc.connectionState === "failed" || pc.connectionState === "closed") removePeer(remoteId);
       };
 
       if (isCaller) {
-        const dc = pc.createDataChannel("data");
+        const dc = pc.createDataChannel("room");
         peer.dc = dc;
-        bindDataChannel(remoteId, remoteName, dc);
+        setupDC(remoteId, remoteName, dc);
 
         pc.createOffer().then(async (offer) => {
           await pc.setLocalDescription(offer);
-          sendSig(remoteId, { type: "offer", sdp: offer });
+          sendSignal(remoteId, { type: "offer", sdp: offer });
         });
       } else {
         pc.ondatachannel = (e) => {
           peer.dc = e.channel;
-          bindDataChannel(remoteId, remoteName, e.channel);
+          setupDC(remoteId, remoteName, e.channel);
         };
       }
 
       return peer;
     }
 
-    function dropPeer(remoteId) {
+    function removePeer(remoteId) {
       const peer = peers.get(remoteId);
       if (peer) {
         peer.pc.close();
         peers.delete(remoteId);
       }
-      const box = $("box-" + remoteId);
-      if (box) box.remove();
+      const tile = $("tile-" + remoteId);
+      if (tile) tile.remove();
     }
 
-    function leave() {
-      clearInterval(syncLoop);
-      if (roomId) {
-        off(ref(db, `rooms/${roomId}/users`));
-        off(ref(db, `rooms/${roomId}/signals/${myId}`));
-        remove(ref(db, `rooms/${roomId}/users/${myId}`));
-        remove(ref(db, `rooms/${roomId}/signals/${myId}`));
+    function updateDockButtons() {
+      $("micBtn").textContent = micEnabled ? "🎤 Mic On" : "🔇 Mic Off";
+      $("micBtn").classList.toggle("off", !micEnabled);
+
+      $("camBtn").textContent = camEnabled ? "📷 Cam On" : "📷 Cam Off";
+      $("camBtn").classList.toggle("off", !camEnabled);
+
+      $("shareBtn").textContent = screenTrack ? "🛑 Stop Share" : "🖥️ Share";
+      $("shareBtn").classList.toggle("active", Boolean(screenTrack));
+    }
+
+    $("testMicBtn").onclick = () => acquireMic($("micSelect").value);
+
+    $("micSelect").onchange = async () => {
+      if (audioTrack) {
+        await acquireMic($("micSelect").value);
+        for (const p of peers.values()) await p.audioSender.replaceTrack(audioTrack);
       }
-      peers.forEach((_, id) => dropPeer(id));
-      if (localStream) localStream.getTracks().forEach((t) => t.stop());
-      localStream = null;
-      $("grid").innerHTML = "";
+    };
 
-      $("joinBtn").disabled = false;
-      $("leaveBtn").disabled = true;
-      $("micBtn").disabled = true;
-      $("camBtn").disabled = true;
-      $("syncBtn").disabled = true;
-      $("fileBtn").disabled = true;
-      $("msgInput").disabled = true;
-      $("sendBtn").disabled = true;
-      $("status").textContent = "Left";
-    }
+    $("joinBtn").onclick = joinRoom;
 
-    $("form").onsubmit = (e) => {
+    $("micBtn").onclick = async () => {
+      if (!audioTrack || audioTrack.readyState !== "live") {
+        const t = await acquireMic($("micSelect").value);
+        if (!t) return alert($("micHint").textContent);
+        for (const p of peers.values()) await p.audioSender.replaceTrack(t);
+      } else {
+        micEnabled = !micEnabled;
+        audioTrack.enabled = micEnabled;
+      }
+      updateDockButtons();
+      updateLocalTile();
+    };
+
+    $("camBtn").onclick = async () => {
+      if (screenTrack) { screenTrack.stop(); screenTrack = null; }
+      if (!camEnabled) {
+        const t = videoTrack && videoTrack.readyState === "live" ? videoTrack : await acquireCam();
+        if (!t) return alert("Camera blocked or not found. Check the site permission icon in the address bar.");
+        camEnabled = true;
+        t.enabled = true;
+        for (const p of peers.values()) {
+          await p.videoSender.replaceTrack(t);
+          if (p.dc && p.dc.readyState === "open") p.dc.send(JSON.stringify({ t: "cam-state", on: true }));
+        }
+      } else {
+        camEnabled = false;
+        if (videoTrack) videoTrack.enabled = false;
+        for (const p of peers.values()) {
+          await p.videoSender.replaceTrack(null);
+          if (p.dc && p.dc.readyState === "open") p.dc.send(JSON.stringify({ t: "cam-state", on: false }));
+        }
+      }
+      updateDockButtons();
+      updateLocalTile();
+    };
+
+    $("shareBtn").onclick = async () => {
+      if (screenTrack) {
+        screenTrack.stop();
+        screenTrack = null;
+        const restore = camEnabled && videoTrack ? videoTrack : null;
+        for (const p of peers.values()) {
+          await p.videoSender.replaceTrack(restore);
+          if (p.dc && p.dc.readyState === "open") p.dc.send(JSON.stringify({ t: "cam-state", on: Boolean(restore) }));
+        }
+      } else {
+        try {
+          const s = await navigator.mediaDevices.getDisplayMedia({ video: true });
+          screenTrack = s.getVideoTracks()[0];
+          camEnabled = false;
+          for (const p of peers.values()) {
+            await p.videoSender.replaceTrack(screenTrack);
+            if (p.dc && p.dc.readyState === "open") p.dc.send(JSON.stringify({ t: "cam-state", on: true }));
+          }
+          screenTrack.onended = () => {
+            screenTrack = null;
+            for (const p of peers.values()) {
+              p.videoSender.replaceTrack(null);
+              if (p.dc && p.dc.readyState === "open") p.dc.send(JSON.stringify({ t: "cam-state", on: false }));
+            }
+            updateDockButtons();
+            updateLocalTile();
+          };
+        } catch (e) {}
+      }
+      updateDockButtons();
+      updateLocalTile();
+    };
+
+    $("syncBtn").onclick = () => peers.forEach((_, id) => syncPeer(id));
+
+    $("copyLinkBtn").onclick = () => {
+      const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(roomId)}`;
+      if (navigator.clipboard) navigator.clipboard.writeText(url);
+      $("copyLinkBtn").textContent = "Copied!";
+      setTimeout(() => ($("copyLinkBtn").textContent = "Copy Room Link"), 1500);
+    };
+
+    $("leaveBtn").onclick = () => {
+      clearInterval(syncInterval);
+      clearInterval(meterInterval);
+      if (db && roomId) {
+        db.ref(`rooms/${roomId}/users`).off();
+        db.ref(`rooms/${roomId}/signals/${myId}`).off();
+        db.ref(`rooms/${roomId}/users/${myId}`).remove();
+        db.ref(`rooms/${roomId}/signals/${myId}`).remove();
+      }
+      peers.forEach((_, id) => removePeer(id));
+      if (audioTrack) audioTrack.stop();
+      if (videoTrack) videoTrack.stop();
+      if (screenTrack) screenTrack.stop();
+      location.reload();
+    };
+
+    $("chatForm").onsubmit = (e) => {
       e.preventDefault();
-      const text = $("msgInput").value.trim();
+      const text = $("chatInput").value.trim();
       if (!text) return;
-      $("msgInput").value = "";
-      logMsg(myName + " (You)", text.replace(/</g, "&lt;"));
+      $("chatInput").value = "";
+      addChat(myName + " (You)", text.replace(/</g, "&lt;"));
       const msg = JSON.stringify({ t: "chat", text });
       peers.forEach((p) => { if (p.dc && p.dc.readyState === "open") p.dc.send(msg); });
     };
 
-    $("fileBtn").onclick = () => $("fileIn").click();
-    $("fileIn").onchange = async (e) => {
+    $("fileBtn").onclick = () => $("fileInput").click();
+    $("fileInput").onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      $("fileIn").value = "";
+      $("fileInput").value = "";
 
       const id = (Math.random().toString(36).slice(2) + Date.now().toString(36)).padEnd(36, " ");
       const idBytes = new TextEncoder().encode(id);
@@ -611,9 +743,7 @@
         if (!p.dc || p.dc.readyState !== "open") continue;
         p.dc.send(JSON.stringify({ t: "f-start", id: id.trim(), name: file.name, type: file.type, size: file.size }));
         for (let i = 0; i < data.byteLength; i += chunk) {
-          while (p.dc.bufferedAmount > 1048576) {
-            await new Promise((r) => setTimeout(r, 20));
-          }
+          while (p.dc.bufferedAmount > 1048576) await new Promise((r) => setTimeout(r, 20));
           const slice = new Uint8Array(data.slice(i, i + chunk));
           const pkt = new Uint8Array(36 + slice.byteLength);
           pkt.set(idBytes, 0);
@@ -624,28 +754,10 @@
       }
 
       const url = URL.createObjectURL(file);
-      logMsg(myName + " (You)", `File: <a href="${url}" download="${file.name}" style="color:#38bdf8">${file.name}</a> (${Math.round(file.size / 1024)} KB)`);
+      addChat(myName + " (You)", `📎 <a href="${url}" download="${file.name}" style="color:#60a5fa">${file.name}</a> (${Math.round(file.size / 1024)} KB)`);
     };
 
-    $("joinBtn").onclick = join;
-    $("leaveBtn").onclick = leave;
-    $("syncBtn").onclick = () => peers.forEach((_, id) => syncStream(id));
-
-    $("micBtn").onclick = () => {
-      if (!localStream) return;
-      micOn = !micOn;
-      localStream.getAudioTracks().forEach((t) => (t.enabled = micOn));
-      $("micBtn").textContent = micOn ? "Mic: On" : "Mic: Off";
-    };
-
-    $("camBtn").onclick = () => {
-      if (!localStream) return;
-      camOn = !camOn;
-      localStream.getVideoTracks().forEach((t) => (t.enabled = camOn));
-      $("camBtn").textContent = camOn ? "Cam: On" : "Cam: Off";
-    };
-
-    window.addEventListener("beforeunload", leave);
+    listMics();
   </script>
 </body>
 </html>

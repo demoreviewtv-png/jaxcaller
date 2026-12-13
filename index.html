@@ -3,59 +3,179 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Simple P2P Call & Chat</title>
+  <title>P2P Meet</title>
   <style>
-    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
-    body { margin: 0; background: #121212; color: #eee; display: flex; flex-direction: column; height: 100vh; }
-    header { padding: 10px; background: #1e1e1e; border-bottom: 1px solid #333; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    input, button { padding: 8px 12px; border-radius: 6px; border: 1px solid #444; background: #262626; color: #fff; font-size: 14px; }
-    button { background: #2563eb; border-color: #2563eb; cursor: pointer; font-weight: 600; }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    button.sec { background: #333; border-color: #444; }
-    button.red { background: #dc2626; border-color: #dc2626; }
-    main { flex: 1; display: flex; min-height: 0; }
-    #grid { flex: 1; padding: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; overflow-y: auto; align-content: start; }
-    .box { position: relative; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; overflow: hidden; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; }
-    .box video { width: 100%; height: 100%; object-fit: cover; background: #000; }
-    .tag { position: absolute; bottom: 8px; left: 8px; background: rgba(0,0,0,0.75); padding: 3px 8px; border-radius: 4px; font-size: 12px; }
-    .sync { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,0.75); padding: 3px 8px; border-radius: 4px; font-size: 11px; color: #4ade80; }
-    #sidebar { width: 320px; max-width: 100%; background: #181818; border-left: 1px solid #333; display: flex; flex-direction: column; }
-    #log { flex: 1; padding: 10px; overflow-y: auto; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
-    .msg { background: #242424; padding: 6px 10px; border-radius: 6px; word-break: break-word; }
-    .msg b { color: #60a5fa; }
-    #form { padding: 8px; border-top: 1px solid #333; display: flex; gap: 6px; }
-    #msgInput { flex: 1; min-width: 0; }
-    @media (max-width: 700px) {
-      main { flex-direction: column; }
-      #sidebar { width: 100%; height: 42%; border-left: none; border-top: 1px solid #333; }
+    :root {
+      --bg: #1e1f22;
+      --panel: #2b2d31;
+      --tile: #111214;
+      --accent: #5865f2;
+      --accent-hover: #4752c4;
+      --green: #23a55a;
+      --red: #da373c;
+      --text: #f2f3f5;
+      --muted: #949ba4;
+      --border: #3f4147;
+    }
+    * { box-sizing: border-box; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* Top Bar */
+    header {
+      height: 52px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+    .pill { background: #1e1f22; border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px; font-size: 12px; color: var(--muted); }
+    .pill.live { color: #4ade80; border-color: #23a55a55; }
+
+    /* Pre-join Lobby */
+    #lobby {
+      flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .card {
+      width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 14px;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.45);
+    }
+    .card h2 { margin: 0; font-size: 20px; }
+    .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+    input, select {
+      background: #1e1f22; border: 1px solid var(--border); color: var(--text);
+      padding: 10px 12px; border-radius: 8px; font-size: 14px; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    .meter-wrap { height: 8px; background: #1e1f22; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .meter-bar { height: 100%; width: 0%; background: var(--green); transition: width 60ms linear; }
+    .btn {
+      border: none; border-radius: 8px; padding: 10px 14px; font-size: 14px; font-weight: 600;
+      cursor: pointer; color: #fff; background: var(--accent); display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn.sec { background: #383a40; }
+    .btn.sec:hover { background: #43464d; }
+    .btn.red { background: var(--red); }
+    .btn.on { background: var(--green); }
+
+    /* Main Call View */
+    #callView { flex: 1; display: none; min-height: 0; }
+    #stage {
+      flex: 1; padding: 16px; display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px; overflow-y: auto; align-content: center;
+    }
+    .tile {
+      position: relative; background: var(--tile); border: 2px solid var(--border);
+      border-radius: 14px; overflow: hidden; aspect-ratio: 16/9;
+      display: flex; align-items: center; justify-content: center; transition: border-color 0.15s;
+    }
+    .tile.speaking { border-color: var(--green); box-shadow: 0 0 0 2px #23a55a44; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tile.no-video video { opacity: 0; }
+    .avatar {
+      position: absolute; width: 72px; height: 72px; border-radius: 50%;
+      background: var(--accent); display: flex; align-items: center; justify-content: center;
+      font-size: 28px; font-weight: 700; color: #fff; user-select: none;
+    }
+    .tile:not(.no-video) .avatar { display: none; }
+    .nametag {
+      position: absolute; bottom: 10px; left: 10px; background: rgba(0,0,0,0.68);
+      padding: 4px 10px; border-radius: 8px; font-size: 13px; display: flex; align-items: center; gap: 6px;
+    }
+    .syncbadge {
+      position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.68);
+      padding: 3px 8px; border-radius: 8px; font-size: 11px; color: #4ade80;
+    }
+
+    /* Chat Drawer */
+    #chatPanel {
+      width: 340px; max-width: 100%; background: var(--panel); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column;
+    }
+    #chatHeader { padding: 12px 14px; border-bottom: 1px solid var(--border); font-weight: 600; font-size: 14px; }
+    #messages { flex: 1; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+    .msg { background: #1e1f22; padding: 8px 10px; border-radius: 10px; line-height: 1.35; word-break: break-word; }
+    .msg .who { font-weight: 700; color: #949cf7; font-size: 12px; margin-bottom: 2px; }
+    #chatForm { padding: 10px; border-top: 1px solid var(--border); display: flex; gap: 6px; }
+    #chatInput { flex: 1; min-width: 0; }
+
+    /* Bottom Dock (Google Meet / Discord style) */
+    #dock {
+      height: 68px; background: #18191c; border-top: 1px solid var(--border);
+      display: none; align-items: center; justify-content: center; gap: 10px; padding: 0 14px;
+    }
+    .dock-btn {
+      height: 44px; padding: 0 16px; border-radius: 999px; border: none;
+      background: #2b2d31; color: var(--text); font-weight: 600; font-size: 13.5px;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+    }
+    .dock-btn:hover { background: #383a40; }
+    .dock-btn.off { background: var(--red); color: #fff; }
+    .dock-btn.active { background: var(--accent); color: #fff; }
+    .dock-btn.hangup { background: var(--red); color: #fff; padding: 0 20px; }
+
+    @media (max-width: 760px) {
+      #callView { flex-direction: column; }
+      #chatPanel { width: 100%; height: 42%; border-left: none; border-top: 1px solid var(--border); }
     }
   </style>
 </head>
 <body>
 
   <header>
-    <input id="nameIn" type="text" placeholder="Name" value="User" style="width:110px" />
-    <input id="roomIn" type="text" placeholder="Room" value="room-1" style="width:110px" />
-    <button id="joinBtn">Join</button>
-    <button id="leaveBtn" class="red" disabled>Leave</button>
-    <button id="micBtn" class="sec" disabled>Mic: On</button>
-    <button id="camBtn" class="sec" disabled>Cam: On</button>
-    <button id="syncBtn" class="sec" disabled>Sync Now</button>
-    <span id="status" style="font-size:12px; color:#aaa; margin-left:auto;">Idle</span>
+    <div class="brand">🎙️ P2P Meet</div>
+    <div id="connStatus" class="pill">Ready</div>
+    <button id="copyLinkBtn" class="btn sec" style="padding:5px 10px; font-size:12px; display:none;">Copy Room Link</button>
   </header>
 
-  <main>
-    <div id="grid"></div>
-    <aside id="sidebar">
-      <div id="log"></div>
-      <form id="form">
-        <input id="fileIn" type="file" style="display:none" />
-        <button type="button" id="fileBtn" class="sec" disabled>File</button>
-        <input id="msgInput" type="text" placeholder="Say something..." disabled />
-        <button type="submit" id="sendBtn" disabled>Send</button>
+  <!-- Pre-Join Lobby -->
+  <section id="lobby">
+    <div class="card">
+      <h2>Join Voice & Video Room</h2>
+      <div class="field">
+        <label>Display Name</label>
+        <input id="nameInput" type="text" placeholder="Your name" />
+      </div>
+      <div class="field">
+        <label>Room Name</label>
+        <input id="roomInput" type="text" value="hangout-1" />
+      </div>
+      <div class="field">
+        <label>Microphone</label>
+        <select id="micSelect"><option value="">Default Microphone</option></select>
+        <div class="meter-wrap"><div id="lobbyMeter" class="meter-bar"></div></div>
+        <div id="micHint" style="font-size:11px; color:#949ba4;">Click "Test Mic" if input meter is flat.</div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="testMicBtn" type="button" class="btn sec" style="flex:1;">Test Mic</button>
+        <button id="joinBtn" type="button" class="btn on" style="flex:2;">Join Room</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Active Call Stage -->
+  <main id="callView">
+    <div id="stage"></div>
+    <aside id="chatPanel">
+      <div id="chatHeader">Room Chat & P2P Files</div>
+      <div id="messages"></div>
+      <form id="chatForm">
+        <input id="fileInput" type="file" style="display:none" />
+        <button type="button" id="fileBtn" class="btn sec" title="Send P2P File">📎</button>
+        <input id="chatInput" type="text" placeholder="Message room..." autocomplete="off" />
+        <button type="submit" class="btn">Send</button>
       </form>
     </aside>
   </main>
+
+  <!-- Bottom Controls -->
+  <footer id="dock">
+    <button id="micBtn" class="dock-btn">🎤 Mic On</button>
+    <button id="camBtn" class="dock-btn off">📷 Cam Off</button>
+    <button id="shareBtn" class="dock-btn">🖥️ Share</button>
+    <button id="syncBtn" class="dock-btn">🔄 Sync</button>
+    <button id="leaveBtn" class="dock-btn hangup">Leave</button>
+  </footer>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
@@ -73,107 +193,224 @@
     };
 
     const db = getDatabase(initializeApp(firebaseConfig));
-    const iceServers = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }];
+    const iceConfig = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" }
+      ]
+    };
 
-    const myId = "p_" + Math.random().toString(36).slice(2, 9);
-    let roomId = "";
-    let myName = "User";
-    let localStream = null;
-    let micOn = true;
-    let camOn = true;
-    let syncLoop = null;
-
-    const peers = new Map(); // id -> { pc, dc, iceQ, hasRemote, name }
-    const rxFiles = new Map();
     const $ = (id) => document.getElementById(id);
+    const myId = "u_" + Math.random().toString(36).slice(2, 9);
+    let roomId = "";
+    let myName = "";
+    let audioTrack = null;
+    let videoTrack = null;
+    let screenTrack = null;
+    let micEnabled = false;
+    let camEnabled = false;
+    let audioCtx = null;
+    let syncInterval = null;
+    let meterInterval = null;
 
-    function logMsg(who, html) {
-      const d = document.createElement("div");
-      d.className = "msg";
-      d.innerHTML = `<b>${who}:</b> ${html}`;
-      $("log").appendChild(d);
-      $("log").scrollTop = $("log").scrollHeight;
+    const peers = new Map(); // remoteId -> { pc, dc, iceQ, remoteSet, name, audioSender, videoSender }
+    const rxFiles = new Map();
+
+    // Load URL ?room= and saved name
+    const urlParams = new URLSearchParams(location.search);
+    if (urlParams.get("room")) $("roomInput").value = urlParams.get("room");
+    $("nameInput").value = localStorage.getItem("p2p_meet_name") || "User-" + myId.slice(2, 5);
+
+    async function listMics() {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices.filter((d) => d.kind === "audioinput");
+      const current = $("micSelect").value;
+      $("micSelect").innerHTML = mics.length
+        ? mics.map((m, i) => `<option value="${m.deviceId}">${m.label || "Microphone " + (i + 1)}</option>`).join("")
+        : `<option value="">Default Microphone</option>`;
+      if (current) $("micSelect").value = current;
     }
 
-    function setTile(id, label, stream, isLocal = false) {
-      let box = $("box-" + id);
-      if (!box) {
-        box = document.createElement("div");
-        box.className = "box";
-        box.id = "box-" + id;
-        box.innerHTML = `<video autoplay playsinline ${isLocal ? "muted" : ""}></video><div class="tag"></div>${isLocal ? "" : '<div class="sync">Live</div>'}`;
-        $("grid").appendChild(box);
+    // Request audio cleanly by itself so a missing/busy webcam never blocks the mic
+    async function acquireMic(deviceId = "") {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        $("micHint").textContent = "Browser blocked mic (use HTTPS or localhost).";
+        return null;
       }
-      box.querySelector(".tag").textContent = label;
-      const v = box.querySelector("video");
-      if (stream && v.srcObject !== stream) {
-        v.srcObject = stream;
-        v.play().catch(() => {});
+      try {
+        if (audioTrack) { audioTrack.stop(); audioTrack = null; }
+        const constraints = deviceId ? { audio: { deviceId: { ideal: deviceId } }, video: false } : { audio: true, video: false };
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        audioTrack = stream.getAudioTracks()[0] || null;
+        if (audioTrack) {
+          audioTrack.enabled = true;
+          micEnabled = true;
+          $("micHint").textContent = "Mic active: " + (audioTrack.label || "Connected");
+          await listMics();
+          startMicMeter(stream);
+        }
+        return audioTrack;
+      } catch (err) {
+        $("micHint").textContent = "Mic error: " + (err.name || "Permission denied");
+        return null;
       }
     }
 
-    function syncStream(id) {
-      const box = $("box-" + id);
-      if (!box) return;
-      const v = box.querySelector("video");
-      const badge = box.querySelector(".sync");
+    async function acquireCam() {
+      if (!navigator.mediaDevices?.getUserMedia) return null;
+      try {
+        if (videoTrack) { videoTrack.stop(); videoTrack = null; }
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        videoTrack = stream.getVideoTracks()[0] || null;
+        if (videoTrack) {
+          videoTrack.enabled = true;
+          camEnabled = true;
+        }
+        return videoTrack;
+      } catch {
+        return null;
+      }
+    }
+
+    function startMicMeter(stream) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const src = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        clearInterval(meterInterval);
+        meterInterval = setInterval(() => {
+          analyser.getByteFrequencyData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) sum += data[i];
+          const avg = sum / data.length;
+          const pct = Math.min(100, Math.round(avg * 2.2));
+          if ($("lobbyMeter")) $("lobbyMeter").style.width = pct + "%";
+          const myTile = $("tile-" + myId);
+          if (myTile) myTile.classList.toggle("speaking", micEnabled && avg > 14);
+        }, 70);
+      } catch {}
+    }
+
+    function monitorRemoteSpeaking(id, stream) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const src = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        const timer = setInterval(() => {
+          const tile = $("tile-" + id);
+          if (!tile) { clearInterval(timer); return; }
+          analyser.getByteFrequencyData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) sum += data[i];
+          tile.classList.toggle("speaking", (sum / data.length) > 14);
+        }, 80);
+      } catch {}
+    }
+
+    function addChat(who, html) {
+      const div = document.createElement("div");
+      div.className = "msg";
+      div.innerHTML = `<div class="who">${who}</div><div>${html}</div>`;
+      $("messages").appendChild(div);
+      $("messages").scrollTop = $("messages").scrollHeight;
+    }
+
+    function renderTile(id, name, stream, isLocal = false) {
+      let tile = $("tile-" + id);
+      if (!tile) {
+        tile = document.createElement("div");
+        tile.className = "tile no-video";
+        tile.id = "tile-" + id;
+        tile.innerHTML = `
+          <video autoplay playsinline ${isLocal ? "muted" : ""}></video>
+          <div class="avatar">${(name[0] || "?").toUpperCase()}</div>
+          <div class="nametag"></div>
+          ${isLocal ? "" : '<div class="syncbadge">Live</div>'}
+        `;
+        $("stage").appendChild(tile);
+      }
+      tile.querySelector(".nametag").textContent = name;
+      tile.querySelector(".avatar").textContent = (name[0] || "?").toUpperCase();
+
+      const video = tile.querySelector("video");
+      if (stream) {
+        if (video.srcObject !== stream) {
+          video.srcObject = stream;
+          video.play().catch(() => {});
+        }
+        const hasLiveVid = stream.getVideoTracks().some((t) => t.enabled && t.readyState === "live");
+        tile.classList.toggle("no-video", !hasLiveVid);
+      } else {
+        tile.classList.add("no-video");
+      }
+    }
+
+    function updateLocalTile() {
+      const tracks = [];
+      if (audioTrack && audioTrack.readyState === "live") tracks.push(audioTrack);
+      const activeVid = screenTrack || (camEnabled && videoTrack ? videoTrack : null);
+      if (activeVid && activeVid.readyState === "live") tracks.push(activeVid);
+      renderTile(myId, `${myName} (You) ${micEnabled ? "🎤" : "🔇"}`, new MediaStream(tracks), true);
+    }
+
+    // Check delay and sync back to live edge
+    function syncPeer(id) {
+      const tile = $("tile-" + id);
+      if (!tile) return;
+      const v = tile.querySelector("video");
+      const badge = tile.querySelector(".syncbadge");
       if (!v || !v.buffered || v.buffered.length === 0) return;
 
       const edge = v.buffered.end(v.buffered.length - 1);
-      const lagMs = Math.round((edge - v.currentTime) * 1000);
+      const delayMs = Math.round((edge - v.currentTime) * 1000);
 
-      if (lagMs > 350) {
-        v.currentTime = Math.max(0, edge - 0.05);
+      if (delayMs > 320) {
+        v.currentTime = Math.max(0, edge - 0.04);
         v.playbackRate = 1.0;
-        if (badge) { badge.textContent = `Resynced (${lagMs}ms)`; badge.style.color = "#facc15"; }
-      } else if (lagMs > 180) {
+        if (badge) { badge.textContent = `Synced (${delayMs}ms)`; badge.style.color = "#facc15"; }
+      } else if (delayMs > 160) {
         v.playbackRate = 1.25;
-        if (badge) { badge.textContent = `Catching up (${lagMs}ms)`; badge.style.color = "#facc15"; }
+        if (badge) { badge.textContent = `Catching up (${delayMs}ms)`; badge.style.color = "#facc15"; }
       } else {
         v.playbackRate = 1.0;
-        if (badge) { badge.textContent = `Live (${Math.max(0, lagMs)}ms)`; badge.style.color = "#4ade80"; }
+        if (badge) { badge.textContent = `Live (${Math.max(0, delayMs)}ms)`; badge.style.color = "#4ade80"; }
       }
     }
 
-    async function getMedia() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
-      try {
-        return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      } catch {
-        try {
-          return await navigator.mediaDevices.getUserMedia({ audio: true });
-        } catch {
-          try {
-            return await navigator.mediaDevices.getUserMedia({ video: true });
-          } catch {
-            return null;
-          }
-        }
-      }
-    }
+    async function joinRoom() {
+      myName = $("nameInput").value.trim() || "User";
+      roomId = $("roomInput").value.trim().replace(/[^a-zA-Z0-9_-]/g, "-") || "hangout-1";
+      localStorage.setItem("p2p_meet_name", myName);
 
-    async function join() {
-      roomId = $("roomIn").value.trim() || "room-1";
-      myName = $("nameIn").value.trim() || "User";
-      $("status").textContent = "Starting media...";
+      $("connStatus").textContent = "Connecting...";
+      if (!audioTrack) await acquireMic($("micSelect").value);
 
-      localStream = await getMedia();
-      setTile(myId, myName + " (You)", localStream, true);
+      $("lobby").style.display = "none";
+      $("callView").style.display = "flex";
+      $("dock").style.display = "flex";
+      $("copyLinkBtn").style.display = "inline-flex";
+      $("connStatus").textContent = "Room: " + roomId;
+      $("connStatus").classList.add("live");
 
-      $("joinBtn").disabled = true;
-      $("leaveBtn").disabled = false;
-      $("micBtn").disabled = !localStream || localStream.getAudioTracks().length === 0;
-      $("camBtn").disabled = !localStream || localStream.getVideoTracks().length === 0;
-      $("syncBtn").disabled = false;
-      $("fileBtn").disabled = false;
-      $("msgInput").disabled = false;
-      $("sendBtn").disabled = false;
-      $("status").textContent = localStream ? `In ${roomId}` : `In ${roomId} (No cam/mic)`;
+      updateDockButtons();
+      updateLocalTile();
 
       const meRef = ref(db, `rooms/${roomId}/users/${myId}`);
       const inboxRef = ref(db, `rooms/${roomId}/signals/${myId}`);
       await remove(inboxRef);
-      await set(meRef, { name: myName });
+      await set(meRef, { name: myName, joined: Date.now() });
       onDisconnect(meRef).remove();
       onDisconnect(inboxRef).remove();
 
@@ -181,12 +418,12 @@
       onChildAdded(usersRef, (snap) => {
         const remoteId = snap.key;
         if (!remoteId || remoteId === myId) return;
-        const info = snap.val() || {};
-        ensurePeer(remoteId, info.name || "Peer", myId < remoteId);
+        const data = snap.val() || {};
+        createPeer(remoteId, data.name || "Peer", myId < remoteId);
       });
 
       onChildRemoved(usersRef, (snap) => {
-        dropPeer(snap.key);
+        removePeer(snap.key);
       });
 
       onChildAdded(inboxRef, async (snap) => {
@@ -194,41 +431,51 @@
         remove(snap.ref);
         if (!msg || !msg.from) return;
 
-        const peer = ensurePeer(msg.from, msg.name || "Peer", false);
+        const peer = createPeer(msg.from, msg.name || "Peer", false);
         try {
           if (msg.type === "offer") {
             await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-            peer.hasRemote = true;
+            peer.remoteSet = true;
             while (peer.iceQ.length) await peer.pc.addIceCandidate(peer.iceQ.shift());
             const answer = await peer.pc.createAnswer();
             await peer.pc.setLocalDescription(answer);
-            sendSig(msg.from, { type: "answer", sdp: answer });
+            sendSignal(msg.from, { type: "answer", sdp: answer });
           } else if (msg.type === "answer") {
             await peer.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-            peer.hasRemote = true;
+            peer.remoteSet = true;
             while (peer.iceQ.length) await peer.pc.addIceCandidate(peer.iceQ.shift());
           } else if (msg.type === "ice" && msg.candidate) {
             const cand = new RTCIceCandidate(msg.candidate);
-            if (peer.hasRemote) await peer.pc.addIceCandidate(cand);
+            if (peer.remoteSet) await peer.pc.addIceCandidate(cand);
             else peer.iceQ.push(cand);
           }
-        } catch (err) {
-          console.error("Signal error:", err);
+        } catch (e) {
+          console.error(e);
         }
       });
 
-      syncLoop = setInterval(() => peers.forEach((_, id) => syncStream(id)), 1500);
+      syncInterval = setInterval(() => peers.forEach((_, id) => syncPeer(id)), 1500);
     }
 
-    function sendSig(toId, data) {
+    function sendSignal(toId, payload) {
       push(ref(db, `rooms/${roomId}/signals/${toId}`), {
         from: myId,
         name: myName,
-        ...data
+        ...payload
       });
     }
 
-    function bindDataChannel(remoteId, remoteName, dc) {
+    function setupDC(remoteId, remoteName, dc) {
+      dc.binaryType = "arraybuffer";
+      dc.onmessage = (e) => {
+        if (typeof e.data === "string") {
+          const pkt = JSON.parse(e.data);
+          if (pkt.t === "chat") {
+            addChat(remoteName, pkt.text.replace(/</g, "&lt;"));
+          } else if (pkt.t === "cam-state") {
+            const tile = $("tile-" + remoteId);
+            if (tile) tile.classList.toggle("no-video", !pkt.on);
+          } else if (pkt.t === "f-start") nel(remoteId, remoteName, dc) {
       dc.binaryType = "arraybuffer";
       dc.onmessage = (e) => {
         if (typeof e.data === "string") {

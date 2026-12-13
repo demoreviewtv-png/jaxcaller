@@ -766,7 +766,9 @@
         state.localStream.getTracks().forEach((t) => t.stop());
       }
 
-      const audioConstraint = audioDeviceId ? { deviceId: { exact: audioDeviceId } } : true;
+      const audioConstraint = audioDeviceId
+        ? { deviceId: { exact: audioDeviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
       const videoConstraint = videoDeviceId
         ? { deviceId: { exact: videoDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
         : { width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -804,51 +806,15 @@
       applyMediaTrackStates();
       await populateDeviceSelectors();
       setupAudioAnalyser("local", state.localStream);
-    }
 
-    async function populateDeviceSelectors() {
-      try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const currentAudio = els.audioInputSelect.value;
-        const currentVideo = els.videoInputSelect.value;
-
-        els.audioInputSelect.innerHTML = "";
-        els.videoInputSelect.innerHTML = "";
-
-        let audioCount = 0;
-        let videoCount = 0;
-
-        devices.forEach((device) => {
-          if (device.kind === "audioinput") {
-            audioCount++;
-            const opt = document.createElement("option");
-            opt.value = device.deviceId;
-            opt.textContent = device.label || `Microphone ${audioCount}`;
-            opt.className = "bg-surface-900";
-            els.audioInputSelect.appendChild(opt);
-          } else if (device.kind === "videoinput") {
-            videoCount++;
-            const opt = document.createElement("option");
-            opt.value = device.deviceId;
-            opt.textContent = device.label || `Camera ${videoCount}`;
-            opt.className = "bg-surface-900";
-            els.videoInputSelect.appendChild(opt);
-          }
-        });
-
-        if (audioCount === 0) {
-          els.audioInputSelect.innerHTML = `<option value="" class="bg-surface-900">No Microphone Found</option>`;
-        } else if (currentAudio) {
-          els.audioInputSelect.value = currentAudio;
-        }
-
-        if (videoCount === 0) {
-          els.videoInputSelect.innerHTML = `<option value="" class="bg-surface-900">No Camera Found</option>`;
-        } else if (currentVideo) {
-          els.videoInputSelect.value = currentVideo;
-        }
-      } catch (e) {
-        // Ignore enumeration errors on restricted contexts
+      // If already in a room when switching devices, hot-swap outgoing tracks on active peer connections
+      if (state.inRoom) {
+        const newAudioTrack = state.localStream.getAudioTracks()[0] || null;
+        const newVideoTrack = state.isScreenSharing
+          ? state.screenStream?.getVideoTracks()[0] || null
+          : state.localStream.getVideoTracks()[0] || null;
+        await replaceOutgoingTrack("audio", newAudioTrack);
+        await replaceOutgoingTrack("video", newVideoTrack);
       }
     }
 
@@ -1024,7 +990,7 @@
       state.isScreenSharing = false;
 
       const cameraTrack = state.localStream?.getVideoTracks()[0] || null;
-      await replaceOutgoingVideoTrack(cameraTrack);
+      await replaceOutgoingTrack("video", cameraTrack);
 
       els.ctrlScreenBtn.classList.remove("bg-indigo-600", "border-indigo-400");
       els.ctrlScreenBtn.classList.add("bg-surface-800");
@@ -1037,18 +1003,19 @@
       showToast("Screen sharing stopped", "info");
     }
 
-    async function replaceOutgoingVideoTrack(newTrack) {
+    async function replaceOutgoingTrack(kind, newTrack) {
       const promises = [];
       state.peers.forEach((peerSession) => {
         const pc = peerSession.pc;
         if (!pc) return;
-        const sender = pc.getSenders().find((s) => s.track && s.track.kind === "video")
-          || pc.getSenders().find((s) => !s.track && s._kind === "video");
+        const transceiver = pc.getTransceivers().find((t) => t.receiver?.track?.kind === kind || t.sender?.track?.kind === kind);
+        const sender = transceiver ? transceiver.sender : pc.getSenders().find((s) => s.track && s.track.kind === kind);
 
-        if (sender && newTrack) {
-          promises.push(sender.replaceTrack(newTrack).catch(() => {}));
-        } else if (sender && !newTrack) {
-          promises.push(sender.replaceTrack(null).catch(() => {}));
+        if (sender) {
+          if (transceiver && newTrack && transceiver.direction === "recvonly") {
+            transceiver.direction = "sendrecv";
+          }
+          promises.push(sender.replaceTrack(newTrack || null).catch(() => {}));
         }
       });
       await Promise.all(promises);
@@ -1058,6 +1025,12 @@
     // 8. ROOM LIFECYCLE & FIREBASE SIGNALING (FULL MESH)
     // =========================================================================
     async function joinRoom(roomId, displayName) {
+      // Ensure local audio track is live and not ended before establishing peer connections
+      const existingAudio = state.localStream?.getAudioTracks()[0];
+      if (!existingAudio || existingAudio.readyState === "ended") {
+        await initLocalMedia(els.audioInputSelect.value, els.videoInputSelect.value);
+      }
+
       state.roomId = roomId;
       state.displayName = displayName;
       state.inRoom = true;
@@ -1177,41 +1150,53 @@
       const pairSignalRef = ref(db, `rooms/${state.roomId}/signals/${pairKey}`);
       onDisconnect(pairSignalRef).remove().catch(() => {});
 
-      // Add local tracks (or recvonly transceivers so receive-only peers still receive remote media)
+      // Add local tracks using explicit sendrecv transceivers so both caller & callee reliably negotiate bidirectional media
       const activeVideoTrack = state.isScreenSharing
         ? state.screenStream?.getVideoTracks()[0]
         : state.localStream?.getVideoTracks()[0];
       const activeAudioTrack = state.localStream?.getAudioTracks()[0];
 
-      if (activeAudioTrack) {
-        pc.addTrack(activeAudioTrack, state.localStream);
+      if (activeAudioTrack && activeAudioTrack.readyState === "live") {
+        activeAudioTrack.enabled = state.audioEnabled;
+        pc.addTransceiver(activeAudioTrack, {
+          direction: "sendrecv",
+          streams: [state.localStream]
+        });
       } else {
         pc.addTransceiver("audio", { direction: "recvonly" });
       }
 
-      if (activeVideoTrack) {
+      if (activeVideoTrack && activeVideoTrack.readyState === "live") {
         const streamOwner = state.isScreenSharing ? state.screenStream : state.localStream;
-        const sender = pc.addTrack(activeVideoTrack, streamOwner);
-        sender._kind = "video";
+        activeVideoTrack.enabled = state.isScreenSharing ? true : state.videoEnabled;
+        pc.addTransceiver(activeVideoTrack, {
+          direction: "sendrecv",
+          streams: [streamOwner]
+        });
       } else {
-        const transceiver = pc.addTransceiver("video", { direction: "recvonly" });
-        if (transceiver.sender) transceiver.sender._kind = "video";
+        pc.addTransceiver("video", { direction: "recvonly" });
       }
 
-      // Handle incoming remote tracks
+      // Handle incoming remote tracks (explicitly attach audio & video tracks so audio-only peers still play audio)
       pc.ontrack = (event) => {
+        const incomingTrack = event.track;
         if (event.streams && event.streams[0]) {
           session.remoteStream = event.streams[0];
-        } else {
-          session.remoteStream.addTrack(event.track);
+        }
+        if (!session.remoteStream.getTracks().some((t) => t.id === incomingTrack.id)) {
+          session.remoteStream.addTrack(incomingTrack);
         }
 
         const videoEl = document.getElementById(`video-${remotePeerId}`);
-        if (videoEl && videoEl.srcObject !== session.remoteStream) {
-          videoEl.srcObject = session.remoteStream;
+        if (videoEl) {
+          if (videoEl.srcObject !== session.remoteStream) {
+            videoEl.srcObject = session.remoteStream;
+          }
+          videoEl.muted = false;
+          videoEl.play().catch(() => {});
         }
 
-        if (event.track.kind === "audio") {
+        if (incomingTrack.kind === "audio") {
           setupAudioAnalyser(remotePeerId, session.remoteStream);
         }
         updateRemoteVideoTile(remotePeerId);
@@ -1221,31 +1206,31 @@
       const myCandidatesRef = ref(db, `rooms/${state.roomId}/signals/${pairKey}/candidates/${state.peerId}`);
       pc.onicecandidate = (event) => {
         if (event.candidate) {
-          push(myCandidatesRef, event.candidate.toJSON()).catch(() => {});
-        }
-      };
+    // Screen Share call site update
+    async function toggleScreenShare() {
+      if (state.isScreenSharing) {
+        await stopScreenShare();
+        return;
+      }
 
-      // Connection state monitoring
-      pc.onconnectionstatechange = () => {
-        updateRemoteConnectionBadge(remotePeerId, pc.connectionState);
-        updateMeshStatusSummary();
-      };
+      try {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { cursor: "always" },
+          audio: false
+        });
 
-      pc.oniceconnectionstatechange = () => {
-        if (pc.iceConnectionState === "failed") {
-          updateRemoteConnectionBadge(remotePeerId, "failed");
-        }
-      };
+        const screenTrack = displayStream.getVideoTracks()[0];
+        if (!screenTrack) return;
 
-      // Setup DataChannel (Caller creates "chat", Callee listens to ondatachannel)
-      if (isCaller) {
-        const dc = pc.createDataChannel("chat", { ordered: true });
-        setupDataChannel(remotePeerId, dc);
-      } else {
-        pc.ondatachannel = (event) => {
-          if (event.channel && event.channel.label === "chat") {
-            setupDataChannel(remotePeerId, event.channel);
-          }
+        state.screenStream = displayStream;
+        state.isScreenSharing = true;
+
+        // Replace video track across all active RTCPeerConnections
+        await replaceOutgoingTrack("video", screenTrack);
+
+        // Listen for browser's native "Stop sharing" floating bar
+        screenTrack.onended = () => {
+          stopScreenShare();
         };
       }
 

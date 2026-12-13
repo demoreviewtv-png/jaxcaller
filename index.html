@@ -1192,7 +1192,7 @@
       const pairSignalRef = ref(db, `rooms/${state.roomId}/signals/${pairKey}`);
       onDisconnect(pairSignalRef).remove().catch(() => {});
 
-      // Add local tracks using explicit sendrecv transceivers so both caller & callee reliably negotiate bidirectional media
+      // Add local tracks using addTrack so Caller creates sendrecv m-lines and Callee automatically matches them in setRemoteDescription
       const activeVideoTrack = state.isScreenSharing
         ? state.screenStream?.getVideoTracks()[0]
         : state.localStream?.getVideoTracks()[0];
@@ -1200,10 +1200,7 @@
 
       if (activeAudioTrack && activeAudioTrack.readyState === "live") {
         activeAudioTrack.enabled = state.audioEnabled;
-        pc.addTransceiver(activeAudioTrack, {
-          direction: "sendrecv",
-          streams: [state.localStream]
-        });
+        pc.addTrack(activeAudioTrack, state.localStream);
       } else {
         pc.addTransceiver("audio", { direction: "recvonly" });
       }
@@ -1211,35 +1208,34 @@
       if (activeVideoTrack && activeVideoTrack.readyState === "live") {
         const streamOwner = state.isScreenSharing ? state.screenStream : state.localStream;
         activeVideoTrack.enabled = state.isScreenSharing ? true : state.videoEnabled;
-        pc.addTransceiver(activeVideoTrack, {
-          direction: "sendrecv",
-          streams: [streamOwner]
-        });
+        pc.addTrack(activeVideoTrack, streamOwner);
       } else {
         pc.addTransceiver("video", { direction: "recvonly" });
       }
 
-      // Handle incoming remote tracks (explicitly attach audio & video tracks so audio-only peers still play audio)
+      // Handle incoming remote tracks (use dedicated <audio> element so audio plays even when <video> is hidden)
       pc.ontrack = (event) => {
         const incomingTrack = event.track;
-        if (event.streams && event.streams[0]) {
-          session.remoteStream = event.streams[0];
-        }
         if (!session.remoteStream.getTracks().some((t) => t.id === incomingTrack.id)) {
           session.remoteStream.addTrack(incomingTrack);
         }
 
-        const videoEl = document.getElementById(`video-${remotePeerId}`);
-        if (videoEl) {
-          if (videoEl.srcObject !== session.remoteStream) {
-            videoEl.srcObject = session.remoteStream;
-          }
-          videoEl.muted = false;
-          videoEl.play().catch(() => {});
-        }
-
         if (incomingTrack.kind === "audio") {
+          const audioEl = document.getElementById(`audio-${remotePeerId}`);
+          if (audioEl) {
+            const audioOnlyStream = new MediaStream([incomingTrack]);
+            audioEl.srcObject = audioOnlyStream;
+            audioEl.muted = false;
+            audioEl.volume = 1.0;
+            audioEl.play().catch(() => {});
+          }
           setupAudioAnalyser(remotePeerId, session.remoteStream);
+        } else if (incomingTrack.kind === "video") {
+          const videoEl = document.getElementById(`video-${remotePeerId}`);
+          if (videoEl) {
+            videoEl.srcObject = session.remoteStream;
+            videoEl.play().catch(() => {});
+          }
         }
         updateRemoteVideoTile(remotePeerId);
       };
@@ -1712,7 +1708,8 @@
       const initials = getInitials(label.replace(" (You)", ""));
 
       tile.innerHTML = `
-        <video autoplay playsinline ${isLocal ? "muted" : ""} class="${isLocal ? "mirrored" : ""} hidden"></video>
+        <video id="video-${id}" autoplay playsinline muted class="${isLocal ? "mirrored" : ""} hidden"></video>
+        ${isLocal ? "" : `<audio id="audio-${id}" autoplay playsinline></audio>`}
 
         <div class="tile-avatar-fallback absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-surface-850 to-surface-900">
           <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full border flex items-center justify-center text-xl sm:text-2xl font-bold shadow-inner ${avatarStyle}">
